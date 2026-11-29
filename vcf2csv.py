@@ -63,7 +63,7 @@ class Recipient:
 
 def cli():
     p = argparse.ArgumentParser(description="convert apple VCF into CSV")
-    p.add_argument("contacts", type=argparse.FileType(mode="r"))
+    p.add_argument("contacts", help="path to a .vcf file, or - for stdin")
     p.add_argument(
         "--fields",
         nargs="*",
@@ -85,7 +85,11 @@ def cli():
 def main(args):
     p = cli()
     args = p.parse_args(args)
-    peeps = Recipient.all(args.contacts)
+    if args.contacts == "-":
+        peeps = Recipient.all(sys.stdin)
+    else:
+        with open(args.contacts, encoding="utf-8") as f:
+            peeps = Recipient.all(f)
     writer = csv.DictWriter(
         sys.stdout, fieldnames=args.fields, extrasaction="ignore"
     )
