@@ -6,36 +6,61 @@ import csv
 
 import vobject
 
+FIELDS = [
+    "name",
+    "addr1",
+    "addr2",
+    "street",
+    "extended",
+    "city",
+    "region",
+    "code",
+    "country",
+]
+ADDRESS_PARTS = ["street", "extended", "city", "region", "code", "country"]
+
+
+def warn(msg):
+    print(msg, file=sys.stderr)
+
+
+def describe(vcard):
+    "a short human-readable label for a vcard, for error messages"
+    try:
+        return vcard.fn.value
+    except AttributeError:
+        return "(unnamed contact)"
+
 
 class Recipient:
     def __init__(self, vcard):
         self.vcard = vcard
         try:
-            self.name = vcard.org.value[0]
-        except (AttributeError, KeyError) as err:
-            pretty = vcard.prettyPrint()
-            print(f'{pretty} is missing "{err}"')
-            raise
-        try:
-            self.address = vcard.adr.value
-        except (AttributeError, KeyError) as err:
-            print(f'{self.name} is missing "{err}"')
-            self.street = self.box
+            self.name = vcard.org.value[0].strip()
+        except (AttributeError, KeyError, IndexError):
+            self.name = ""
+        if not self.name:
+            raise ValueError(f'{describe(vcard)} is missing "org"')
 
+        for part in ADDRESS_PARTS:
+            setattr(self, part, "")
         try:
-            self.street = self.address.street
-            self.extended = self.address.extended
-            self.city = self.address.city
-            self.region = self.address.region
-            self.code = self.address.code
-            self.country = self.address.country
-        except (AttributeError, KeyError) as err:
-            print(f'{self.name} is missing "{err}"')
+            address = vcard.adr.value
+        except AttributeError:
+            warn(f'{self.name} is missing "adr"')
+        else:
+            for part in ADDRESS_PARTS:
+                setattr(self, part, getattr(address, part, "") or "")
 
-        self.addr1 = self.street
-        self.addr2 = ""
-        if "\n" in self.street:
-            self.addr1, self.addr2 = self.street.split("\n")
+        # vobject may give us a list for multi-valued components
+        for part in ADDRESS_PARTS:
+            value = getattr(self, part)
+            if isinstance(value, list):
+                setattr(self, part, "\n".join(value))
+
+        lines = self.street.split("\n")
+        self.addr1 = lines[0]
+        self.addr2 = ", ".join(lines[1:])
 
     def __str__(self):
         return self.name
@@ -54,10 +79,9 @@ class Recipient:
         stuff = list()
         for c in vobject.readComponents(f):
             try:
-                r = cls(c)
-                stuff.append(r)
-            except:
-                pass
+                stuff.append(cls(c))
+            except ValueError as err:
+                warn(f"skipping: {err}")
         return stuff
 
 
@@ -67,15 +91,7 @@ def cli():
     p.add_argument(
         "--fields",
         nargs="*",
-        choices=[
-            "name",
-            "address",
-            "street",
-            "city",
-            "region",
-            "code",
-            "country",
-        ],
+        choices=FIELDS,
         default=["name", "addr1", "addr2", "city", "region", "code", "country"],
     )
     p.add_argument("--skip-country", default="United States")
